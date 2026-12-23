@@ -67,6 +67,8 @@ type FakeTemplateRow = {
   id: string;
   sourcePdfKey: string;
   userId: string;
+  /** Shared with the owner's teams, so handed over on closure. */
+  sharedWithTeams?: boolean;
 };
 
 type FakePendingDeletionRow = {
@@ -295,6 +297,34 @@ function createFakeRetentionPool(
       );
 
       return queryResult(keeper ? [{ id: keeper.id }] : []);
+    }
+
+    if (
+      sql.startsWith(
+        "SELECT count(*)::text AS count FROM templates WHERE user_id = $1 AND shared_with_teams",
+      )
+    ) {
+      const userId = String(values[0]);
+      const count = state.templates.filter(
+        (template) => template.userId === userId && template.sharedWithTeams,
+      ).length;
+
+      return queryResult([{ count: String(count) }]);
+    }
+
+    if (sql.startsWith("UPDATE templates t SET user_id = k.id")) {
+      const keeperId = String(values[0]);
+      const userId = String(values[1]);
+      let moved = 0;
+
+      for (const template of state.templates) {
+        if (template.userId === userId && template.sharedWithTeams) {
+          template.userId = keeperId;
+          moved += 1;
+        }
+      }
+
+      return queryResult([], moved);
     }
 
     if (sql.startsWith("UPDATE envelopes e SET user_id = k.id")) {
@@ -669,6 +699,19 @@ test("with both set, either secret works", () => {
     "authorized",
   );
   assert.equal(identifyRetentionCaller("Bearer wrong", env), "denied");
+});
+
+test("STRICT_SECRETS in production refuses the cleanup without a secret", () => {
+  const production = {
+    BETTER_AUTH_SECRET: "s".repeat(40),
+    NODE_ENV: "production",
+  };
+
+  assert.equal(
+    identifyRetentionCaller(null, { ...production, STRICT_SECRETS: "1" }),
+    "denied",
+  );
+  assert.equal(identifyRetentionCaller(null, production), "anonymous");
 });
 
 test("retentionSweepFailed flags account, draft, finished envelope, and pending file retry failures", () => {
