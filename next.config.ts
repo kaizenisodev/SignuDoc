@@ -25,8 +25,11 @@ const nextConfig: NextConfig = {
     // keeps only the first 10 MB of a body that does. With local disk
     // storage the PDF is sent in the request itself, so the limit has to
     // fit a PDF at the 20 MB upload limit and the rest of the form.
+    // The extra 1 MB is for the refusal: since 16.5 content-length is rewritten
+    // to what was kept, so a cut body must still measure over the route's limit
+    // to get the 413 size message and not a broken-form 400.
     // https://nextjs.org/docs/app/api-reference/config/next-config-js/proxyClientMaxBodySize
-    proxyClientMaxBodySize: MAX_REQUEST_BODY_BYTES,
+    proxyClientMaxBodySize: MAX_REQUEST_BODY_BYTES + 1024 * 1024,
   },
   images: {
     unoptimized: true,
